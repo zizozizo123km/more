@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>محلل الصور والملفات الذكي</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap');
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f7f9fb;
+            color: #1f2937;
+        }
+
+        textarea::-webkit-scrollbar { display: none; }
+        textarea { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+
+<body class="p-4 md:p-8 min-h-screen flex justify-center items-start">
+
+<div id="app" class="w-full max-w-2xl bg-white shadow-2xl rounded-xl p-6 md:p-10">
+
+    <h1 class="text-3xl md:text-4xl font-bold text-center mb-6 text-indigo-700">محلل الصور والملفات الذكي</h1>
+    <p class="text-center text-gray-600 mb-8">قم بتحميل صورة أو ملف PDF، واطلب تحليل المحتوى، ثم احصل على النتيجة في ملف PDF.</p>
+
+    <!-- رفع الصورة / الملف -->
+    <div class="mb-6">
+        <label for="imageUpload" class="block text-lg font-medium mb-2">تحميل الصورة أو الملف (PDF):</label>
+        <input type="file" id="imageUpload" accept="image/*, application/pdf"
+               class="w-full text-sm text-gray-500
+               file:mr-4 file:py-2 file:px-4
+               file:rounded-lg file:border-0
+               file:text-sm file:font-semibold
+               file:bg-indigo-50 file:text-indigo-700
+               hover:file:bg-indigo-100"
+               onchange="handleImageChange(event)">
+    </div>
+
+    <!-- المعاينة -->
+    <div id="imagePreviewContainer" class="mb-6 p-4 border border-gray-200 rounded-lg hidden">
+        <h2 id="previewTitle" class="text-xl font-semibold mb-3">معاينة الملف:</h2>
+        <img id="imagePreview" class="w-full max-h-64 object-contain rounded-lg shadow-md mb-4" alt="معاينة الملف">
+
+        <label class="block text-lg font-medium mb-2">اكتب سؤالك عن محتوى الملف:</label>
+        <textarea id="promptInput" rows="3"
+                  class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                  placeholder="مثال: لخص النقاط الرئيسية في هذا المستند أو حل التمرين بدون شرح."></textarea>
+    </div>
+
+    <!-- أزرار -->
+    <div class="flex flex-col space-y-4 md:flex-row md:space-x-4 md:space-x-reverse mb-8">
+        <button id="analyzeButton" onclick="analyzeImage()"
+                class="w-full md:w-1/2 py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-lg transition duration-150
+                hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed"
+                disabled>
+            تحليل المحتوى
+        </button>
+
+        <button id="pdfButton" onclick="generatePDF()"
+                class="w-full md:w-1/2 py-3 bg-green-600 text-white font-semibold rounded-lg shadow-lg transition duration-150
+                hover:bg-green-700 disabled:bg-green-400 disabled:cursor-not-allowed"
+                disabled>
+            تنزيل PDF للتحليل
+        </button>
+    </div>
+
+    <!-- تحميل -->
+    <div id="loadingIndicator" class="text-center py-4 hidden">
+        <svg class="animate-spin h-8 w-8 text-indigo-600 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        <p class="mt-2 text-indigo-600 font-medium">جاري تحليل المحتوى، قد يستغرق الأمر بعض الوقت...</p>
+    </div>
+
+    <!-- النتائج -->
+    <div id="resultsContainer" class="hidden p-6 bg-gray-50 border rounded-lg shadow-inner">
+        <h2 class="text-2xl font-bold mb-4 text-indigo-700">نتائج التحليل:</h2>
+        <div id="analysisText" class="whitespace-pre-wrap text-gray-800 text-lg leading-relaxed"></div>
+    </div>
+
+    <!-- الخطأ -->
+    <div id="errorBox" class="hidden p-4 mt-4 bg-red-100 border border-red-300 text-red-700 rounded-lg">
+        <p id="errorMessage" class="font-medium"></p>
+    </div>
+
+</div>
+
+
+<!-- سكربت كامل -->
+<script type="module">
+
+let base64Image = null;
+const apiKey = "AIzaSyCPfgbI1JR8WTtfaSlZXlzA8aLdFuA4VJw"; 
+const model = "gemini-2.5-flash-preview-09-2025";
+const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+const imageUpload = document.getElementById('imageUpload');
+const imagePreviewContainer = document.getElementById('imagePreviewContainer');
+const imagePreview = document.getElementById('imagePreview');
+const promptInput = document.getElementById('promptInput');
+const analyzeButton = document.getElementById('analyzeButton');
+const pdfButton = document.getElementById('pdfButton');
+const loadingIndicator = document.getElementById('loadingIndicator');
+const resultsContainer = document.getElementById('resultsContainer');
+const analysisText = document.getElementById('analysisText');
+const errorBox = document.getElementById('errorBox');
+const errorMessage = document.getElementById('errorMessage');
+const previewTitle = document.getElementById('previewTitle');
+
+// تحديث الزر والحالة
+function updateButtonState() {
+    analyzeButton.disabled = !base64Image;
+    pdfButton.disabled = true;
+    resultsContainer.classList.add('hidden');
+    analysisText.textContent = "";
+    errorBox.classList.add('hidden');
+}
+
+// رفع صورة أو ملف PDF
+window.handleImageChange = function(event) {
+    const file = event.target.files[0];
+
+    if (!file) {
+        base64Image = null;
+        imagePreviewContainer.classList.add('hidden');
+        updateButtonState();
+        return;
+    }
+    
+    // إعداد معاينة الملف
+    const fileType = file.type;
+    const reader = new FileReader();
+
+    reader.onload = (e) => {
+        // يتم استخراج Base64 بعد الفاصلة
+        base64Image = e.target.result.split(',')[1];
+        
+        if (fileType.startsWith('image/')) {
+            imagePreview.src = e.target.result;
+            imagePreview.classList.remove('p-8');
+            previewTitle.textContent = "معاينة الصورة:";
+        } else if (fileType === 'application/pdf') {
+            // Placeholder for PDF
+            imagePreview.src = "https://placehold.co/400x150/dc2626/ffffff?text=ملف+PDF+جاهز+للتحليل";
+            imagePreview.classList.add('p-8'); // لإضافة مساحة حول الرمز التعبيري
+            previewTitle.textContent = "ملف PDF محمل:";
+        } else {
+             // ملف غير مدعوم
+            base64Image = null;
+            displayError("نوع الملف غير مدعوم. يرجى تحميل صورة أو ملف PDF.");
+            imagePreviewContainer.classList.add('hidden');
+            return;
+        }
+
+        imagePreviewContainer.classList.remove('hidden');
+        updateButtonState();
+    };
+    reader.readAsDataURL(file);
+};
+
+// خطأ
+function displayError(msg) {
+    errorMessage.textContent = msg;
+    errorBox.classList.remove("hidden");
+    loadingIndicator.classList.add("hidden");
+    analyzeButton.disabled = false;
+    pdfButton.disabled = true;
+}
+
+// تحليل المحتوى (صورة أو PDF)
+window.analyzeImage = async function() {
+    if (!base64Image) {
+        return displayError("يرجى تحميل صورة أو ملف PDF أولاً.");
+    }
+    
+    loadingIndicator.classList.remove('hidden');
+    resultsContainer.classList.add('hidden');
+    pdfButton.disabled = true;
+    analyzeButton.disabled = true;
+    errorBox.classList.add('hidden');
+
+    const userQuestion = promptInput.value.trim() || "قم بوصف الصورة أو تلخيص محتوى هذا المستند.";
+    const fileType = imageUpload.files[0].type;
+
+    const finalPrompt = `
+سؤال المستخدم: ${userQuestion}
+    `;
+
+    const payload = {
+        contents: [{
+            role: "user",
+            parts: [
+                { text: finalPrompt },
+                {
+                    inlineData: {
+                        mimeType: fileType,
+                        data: base64Image
+                    }
+                }
+            ]
+        }]
+    };
+
+    try {
+        let res = await fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        // تنفيذ آلية التراجع الأسي في حالة الفشل
+        let result;
+        const maxRetries = 3;
+        let retryDelay = 1000;
+        
+        for (let i = 0; i < maxRetries; i++) {
+            if (res.ok) {
+                result = await res.json();
+                break;
+            }
+            if (i === maxRetries - 1) {
+                throw new Error(`فشل في استدعاء API بعد ${maxRetries} محاولات.`);
+            }
+            await new Promise(resolve => setTimeout(resolve, retryDelay));
+            retryDelay *= 2;
+            
+            res = await fetch(apiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+        }
+
+
+        const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+        if (!text) return displayError("لم يتم التحليل. قد يكون محتوى الملف غير واضح أو حدث خطأ في الاستجابة.");
+
+        analysisText.textContent = text;
+        resultsContainer.classList.remove("hidden");
+        pdfButton.disabled = false;
+
+    } catch (e) {
+        displayError("خطأ في التحليل: " + e.message);
+    }
+
+    loadingIndicator.classList.add('hidden');
+    analyzeButton.disabled = false;
+};
+
+// PDF منظم
+window.generatePDF = function() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({
+        orientation: "p", // عمودي
+        unit: "pt",
+        format: "a4"
+    });
+
+    const margin = 40;
+    let y = margin;
+    const maxWidth = 520;
+    const lineHeight = 18;
+
+    // تمكين دعم الخطوط RTL
+    doc.setFont("helvetica", "normal"); 
+
+    // عنوان
+    doc.setFontSize(24);
+    const titleText = "تقرير تحليل المحتوى الذكي";
+    doc.text(titleText, 595 - margin, y, { align: "right" });
+    y += 30;
+
+    // خط فاصل
+    doc.setLineWidth(1);
+    doc.line(margin, y, 595 - margin, y);
+    y += 20;
+    
+    // نص التحليل
+    doc.setFontSize(11);
+    const analysisContent = analysisText.textContent;
+    
+    // يجب عكس النص يدوياً لدعم RTL بشكل صحيح في jsPDF
+    const reversedText = analysisContent.split('\n').map(line => line.split('').reverse().join('')).join('\n');
+    
+    const lines = doc.splitTextToSize(reversedText, maxWidth);
+
+    doc.setFontSize(13);
+    
+    lines.forEach(line => {
+        if (y > 750) {
+            doc.addPage();
+            y = margin;
+        }
+        // عكس السطر مرة أخرى للعرض الصحيح لأنه تم عكسه سابقًا للتقسيم
+        const finalLine = line.split('').reverse().join('');
+        doc.text(finalLine, 595 - margin, y, { align: "right" });
+        y += lineHeight;
+    });
+
+    doc.save("Smart_Analysis_Report.pdf");
+};
+
+updateButtonState();
+
+</script>
+
+</body>
+</html>
+
