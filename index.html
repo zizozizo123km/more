@@ -294,30 +294,3 @@ updateButtonState();
 
 </body>
 </html>
-    doc.setLineWidth(1);
-    doc.line(margin, y, 555, y);
-    y += 20;
-
-    // نص التحليل
-    doc.setFontSize(13);
-    const text = analysisText.textContent;
-    const lines = doc.splitTextToSize(text, 520);
-
-    lines.forEach(line => {
-        if (y > 750) {
-            doc.addPage();
-            y = margin;
-        }
-        doc.text(line, 555, y, { align: "right" });
-        y += 20;
-    });
-
-    doc.save("Analysis.pdf");
-};
-
-updateButtonState();
-
-</script>
-
-</body>
-</html>
