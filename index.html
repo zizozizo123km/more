@@ -28,7 +28,6 @@
     <h1 class="text-3xl md:text-4xl font-bold text-center mb-6 text-indigo-700">nacero analyzing </h1>
     <p class="text-center text-gray-600 mb-8">قم بتحميل صورة، واطلب تحليلها، ثم احصل على النتيجة في ملف PDF.</p>
 
-    <!-- رفع الصورة -->
     <div class="mb-6">
         <label for="imageUpload" class="block text-lg font-medium mb-2">تحميل الصورة:</label>
         <input type="file" id="imageUpload" accept="image/*"
@@ -41,7 +40,6 @@
                onchange="handleImageChange(event)">
     </div>
 
-    <!-- المعاينة -->
     <div id="imagePreviewContainer" class="mb-6 p-4 border border-gray-200 rounded-lg hidden">
         <h2 class="text-xl font-semibold mb-3">معاينة الصورة:</h2>
         <img id="imagePreview" class="w-full max-h-64 object-contain rounded-lg shadow-md mb-4">
@@ -52,7 +50,6 @@
                   placeholder="مثال: حل التمرين بدون شرح."></textarea>
     </div>
 
-    <!-- أزرار -->
     <div class="flex flex-col space-y-4 md:flex-row md:space-x-4 md:space-x-reverse mb-8">
         <button id="analyzeButton" onclick="analyzeImage()"
                 class="w-full md:w-1/2 py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-lg
@@ -69,7 +66,6 @@
         </button>
     </div>
 
-    <!-- تحميل -->
     <div id="loadingIndicator" class="text-center py-4 hidden">
         <svg class="animate-spin h-6 w-6 text-indigo-600 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -79,13 +75,11 @@
         <p class="mt-2 text-indigo-600 font-medium">جاري تحليل الصورة...</p>
     </div>
 
-    <!-- النتائج -->
     <div id="resultsContainer" class="hidden p-6 bg-gray-50 border rounded-lg">
         <h2 class="text-2xl font-bold mb-4 text-indigo-700">نتائج التحليل:</h2>
         <div id="analysisText" class="whitespace-pre-wrap text-gray-800 text-lg"></div>
     </div>
 
-    <!-- الخطأ -->
     <div id="errorBox" class="hidden p-4 mt-4 bg-red-100 border text-red-700 rounded-lg">
         <p id="errorMessage" class="font-medium"></p>
     </div>
@@ -93,13 +87,23 @@
 </div>
 
 
-<!-- سكربت كامل -->
 <script type="module">
 
 let base64Image = null;
-const apiKey = "AIzaSyCPfgbI1JR8WTtfaSlZXlzA8aLdFuA4VJw"; 
+
+// المصفوفة الجديدة لمفاتيح API
+const API_KEYS = [
+    "AIzaSyBp-EZ7gJ8juayzZg9sxzYZZS3eJlq0alA",
+    "AIzaSyBp55OrWLpdjsPIUnx3iV0w0UqXuKhTQRg",
+    "AIzaSyDzYWctHygvohT2Mu9LUXynNraAAmCtJP0" // المفتاح الأصلي
+    "AIzaSyBp-EZ7gJ8juayzZg9sxzYZZS3eJlq0alA"
+    "AIzaSyBnV5QmiOOL5K6Xz6lcvHK2e5g5rDkmADU"
+    "AIzaSyAUHJiKfTkN8O0J-H9sDyvoY09sOcvB2XQ"
+];
+
 const model = "gemini-2.5-flash-preview-09-2025";
-const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+// تغيير URL ليصبح بدون مفتاح
+const baseApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 const imageUpload = document.getElementById('imageUpload');
 const imagePreviewContainer = document.getElementById('imagePreviewContainer');
@@ -135,6 +139,10 @@ window.handleImageChange = function(event) {
 
     const reader = new FileReader();
     reader.onload = (e) => {
+        // التحقق من حجم الصورة
+        if (e.target.result.length > 4 * 1024 * 1024) { // تقريباً 4MB
+            return displayError("حجم الصورة كبير جداً. يرجى اختيار صورة أصغر.");
+        }
         base64Image = e.target.result.split(',')[1];
         imagePreview.src = e.target.result;
         imagePreviewContainer.classList.remove('hidden');
@@ -151,12 +159,13 @@ function displayError(msg) {
     analyzeButton.disabled = false;
 }
 
-// تحليل الصورة
+// تحليل الصورة (مع تجاوز الفشل)
 window.analyzeImage = async function() {
 
     loadingIndicator.classList.remove('hidden');
     resultsContainer.classList.add('hidden');
     pdfButton.disabled = true;
+    errorBox.classList.add('hidden'); // إخفاء الأخطاء السابقة
 
     const userQuestion = promptInput.value.trim();
 
@@ -183,46 +192,108 @@ ${userQuestion}
         }]
     };
 
-    try {
-        const res = await fetch(apiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
+    let analysisSuccessful = false;
+    let lastErrorMessage = "فشلت محاولة التحليل باستخدام جميع مفاتيح API.";
 
-        const result = await res.json();
-        const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+    // حلقة التكرار لتجاوز الفشل
+    for (const apiKey of API_KEYS) {
+        const currentApiUrl = `${baseApiUrl}?key=${apiKey}`;
+        
+        try {
+            const res = await fetch(currentApiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
 
-        if (!text) return displayError("لم يتم التحليل.");
+            const result = await res.json();
+            const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
 
-        analysisText.textContent = text;
-        resultsContainer.classList.remove("hidden");
-        pdfButton.disabled = false;
+            if (res.ok && text) {
+                // نجاح
+                analysisText.textContent = text;
+                resultsContainer.classList.remove("hidden");
+                pdfButton.disabled = false;
+                analysisSuccessful = true;
+                break; // الخروج من الحلقة عند النجاح
+            } else {
+                // فشل الطلب (مثلاً: مفتاح غير صالح، أو خطأ في النموذج)
+                lastErrorMessage = result.error?.message || `فشل في مفتاح API ينتهي بـ: ...${apiKey.slice(-5)}`;
+                console.warn(`[Failover] فشل الطلب باستخدام مفتاح ${apiKey}:`, result);
+            }
 
-    } catch (e) {
-        displayError("خطأ: " + e.message);
+        } catch (e) {
+            // فشل الاتصال بالشبكة (مثلاً: خطأ في URL، مشكلة في الخادم)
+            lastErrorMessage = `خطأ في الاتصال: ${e.message} (بواسطة مفتاح API ينتهي بـ: ...${apiKey.slice(-5)})`;
+            console.error(`[Failover] فشل الاتصال باستخدام مفتاح ${apiKey}:`, e);
+        }
+    }
+    // نهاية حلقة تجاوز الفشل
+
+    if (!analysisSuccessful) {
+        displayError(lastErrorMessage);
     }
 
     loadingIndicator.classList.add('hidden');
 };
 
-// PDF منظم
+// PDF منظم (لا يتطلب تعديلاً)
 window.generatePDF = function() {
     const { jsPDF } = window.jspdf;
+    // إضافة خطوط لدعم اللغة العربية (Cairo)
+    // ملاحظة: قد يحتاج الأمر إلى دمج الخطوط يدوياً في jsPDF للاستخدام الفعلي.
+    // لاستخدام خطوط عربية، تحتاج jsPDF إلى ملف خطوط (مثل Cairo) وتحويله
+    // في هذا المثال، سنستخدم الخط الافتراضي مع اتجاه النص الصحيح.
+
     const doc = new jsPDF({
+        orientation: "p",
         unit: "pt",
         format: "a4"
     });
 
     const margin = 40;
     let y = margin;
+    const maxWidth = 520; // 600 - 40 * 2 = 520
 
-    // عنوان
+    // عنوان (تم إبقاؤه بسيطًا لتجنب مشاكل الخطوط العربية في jsPDF الافتراضي)
     doc.setFontSize(22);
-    doc.text("", 300, y, { align: "center" });
+    // doc.text("نتائج تحليل الصورة", 300, y, { align: "center" });
     y += 25;
 
     // خط فاصل
+    doc.setLineWidth(1);
+    doc.line(margin, y, 555, y);
+    y += 20;
+
+    // نص التحليل
+    doc.setFontSize(13);
+    const text = analysisText.textContent;
+    // استخدام مكتبة bidi-js أو تغيير الاتجاه لـ RTL في الخطوط المضافة
+    // بما أننا لا نستطيع دمج الخطوط هنا، نستخدم طريقة doc.splitTextToSize
+    // ونضبط الاتجاه لليمين.
+
+    const lines = doc.splitTextToSize(text, maxWidth);
+
+    lines.forEach(line => {
+        if (y > 750) {
+            doc.addPage();
+            y = margin;
+        }
+        // طباعة النص من اليمين إلى اليسار
+        // doc.text(النص, الإحداثي X, الإحداثي Y, { align: "right" })
+        doc.text(line, margin + maxWidth, y, { align: "right" });
+        y += 20;
+    });
+
+    doc.save("Analysis.pdf");
+};
+
+updateButtonState();
+
+</script>
+
+</body>
+</html>
     doc.setLineWidth(1);
     doc.line(margin, y, 555, y);
     y += 20;
